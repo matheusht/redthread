@@ -55,15 +55,19 @@ class SlackAdapter:
             return {"status": "rejected", "reason": "wrong_channel_or_team"}
         if rid in self.decided:
             return {"status": "already_decided", "prior": self.decided[rid]}
+        if user_id not in self.approvers:
+            return {"status": "rejected", "reason": "not_approver"}
         req = self.pending.get(rid)
         if req is None:
             return {"status": "rejected", "reason": "unknown_request"}
         signed = api.sign_decision(req, user_id, approved, self.approval_key)
         res = api.resolve(req, signed, self.approval_key, self.approvers, now)
         if isinstance(res, api.Approval):
+            self.pending.pop(rid, None)
             self.decided[rid] = f"approved:{user_id}"
             return {"status": "approved", "approval": res}
         if not approved:
+            self.pending.pop(rid, None)
             self.decided[rid] = f"denied:{user_id}"
             return {"status": "denied", "reason": res}
         return {"status": "rejected", "reason": res}

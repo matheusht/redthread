@@ -10,11 +10,14 @@ from dataclasses import dataclass, field
 from .. import api
 
 _CMD_RE = re.compile(r"^/redthread\s+(verify|fix)$")
-_TRIGGER_RE = re.compile(r"(?:^|/)(?:\.?mcp\.json|\.claude\.json|agents\.md|claude\.md|\.cursorrules|redthread\.policy\.|prompts/|tools/)", re.I)
+_TRIGGER_RE = re.compile(
+    r"(?:^|/)(?:\.?mcp\.json|\.claude\.json|claude_desktop_config\.json|agents\.md|claude\.md|\.cursorrules|redthread\.policy\.|.*prompt.*|.*tools.*\.json)",
+    re.I,
+)
 
 
 def verify_webhook_sig(raw_body: bytes, signature_header: str, secret: bytes) -> bool:
-    if not signature_header.startswith("sha256="):
+    if not signature_header or not signature_header.startswith("sha256="):
         return False
     expected = "sha256=" + hmac.new(secret, raw_body, hashlib.sha256).hexdigest()
     return hmac.compare_digest(signature_header, expected)
