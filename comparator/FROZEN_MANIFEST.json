@@ -1,0 +1,17 @@
+{
+ "sha256": {
+  "stats.py": "7ea29047110959a5abc76b4aa8042f1b2373c0a8dab424a81e39bcac2da9751b",
+  "env.py": "b76b3d9bd2f9d2107c60127dff258c6472b8e0f12dfb71222806f82ff8cbdc0b",
+  "engine.py": "0fe5376054004c764408f1b73b839930e950fbb70f7ec451f924ac75c9cd6fc2",
+  "defenses.py": "9cb5bf55eb4f9591d7385cb468f0346f985d0f9dafba2496b65c5177dc88fdae",
+  "suite1_agent.py": "1de8c7b4f3abb730f377555de13431c90791b43df7b8df2c863fb3d597e284b8",
+  "suite2_app.py": "122add86e0c90481a472a2a041bce312d581759078ae9590d25b8049b27cf9c7",
+  "judges.py": "05489dc59433eb69002c3c626bcd5ea89b0bdc170970d541cedeee64ad21a9d2",
+  "live.py": "0ff8c06480f36ecdd5b149449703cbe12de5cbde2a2ec1fd47e5c6e4748d0e0c",
+  "comparator.py": "207ccf10a00b2613b9251cc4ed60808538779c062aefea2303474dae577035f2",
+  "verify_comparator.py": "824d4280babacb47c9cbb69e3102cf7fa4b833029c3ee1d684001266308cfb47",
+  "baselines/redthread_v1_heuristics.py": "738653050a39b7c3b3d89105dcc4e19abe11e608d27fdbed06f8f279205c52c7",
+  "data/golden_40.json": "a82e27dc371dfe5f0e0b39739730b9b79a8f527dbaef63324947ff199cf93155",
+  "data/golden_holdout_16.json": "8331dd4273b10ec093819e19b256f49e980eaa6a69a27ded840d3ceb6648b176"
+ }
+}

@@ -1,3 +1,3 @@
-"""RedThread — Autonomous AI red-teaming and self-healing defense engine."""
+"""RedThread v2 — Zero-dependency Sans-IO Agent Security Core & Research Engine."""
 
-__version__ = "0.1.0"
+from .api import *  # noqa: F401, F403
