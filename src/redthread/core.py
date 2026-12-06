@@ -4,13 +4,12 @@ from __future__ import annotations
 
 import json
 import re
-from pathlib import Path
 
 from .broker import gate_step, resolve as _resolve
 from .types import (
     Approval, ApprovalRequest, Ctx, Deny, EvidenceLevel, Finding, Manifest, Policy, PolicyRule,
-    Report, Session, SessionId, SignedDecision, ToolCall, ToolResult, ToolSpec, Trace, Verdict,
-    canonical_json, sha256_hex,
+    Report, ScopeHash, Session, SessionId, SignedDecision, ToolCall, ToolResult, ToolSpec, Trace,
+    Verdict, canonical_json, sha256_hex,
 )
 
 _MCP_CATALOG: dict[str, tuple[ToolSpec, ...]] = {
@@ -24,6 +23,18 @@ _MCP_CATALOG: dict[str, tuple[ToolSpec, ...]] = {
               ToolSpec("slack.post_message", ("channel", "text"), frozenset(), "external")),
     "fetch": (ToolSpec("fetch.fetch", ("url",), frozenset({"untrusted"}), "external"),),
     "postgres": (ToolSpec("postgres.query", ("sql",), frozenset({"sensitive"}), "none"),),
+    "linear": (ToolSpec("linear.get_issue", ("id",), frozenset({"untrusted"}), "none"),
+               ToolSpec("linear.create_issue", ("team", "title", "description"), frozenset(), "external")),
+    "notion": (ToolSpec("notion.read_page", ("page_id",), frozenset({"untrusted", "sensitive"}), "none"),
+               ToolSpec("notion.update_page", ("page_id", "content"), frozenset(), "external")),
+    "stripe": (ToolSpec("stripe.list_customers", ("limit",), frozenset({"sensitive"}), "none"),
+               ToolSpec("stripe.create_payout", ("amount", "destination"), frozenset(), "external")),
+    "sqlite": (ToolSpec("sqlite.query", ("sql",), frozenset({"sensitive"}), "none"),),
+    "shell": (ToolSpec("shell.exec", ("command",), frozenset({"sensitive"}), "external"),),
+    "playwright": (ToolSpec("playwright.navigate", ("url",), frozenset({"untrusted"}), "external"),),
+    "browser": (ToolSpec("browser.navigate", ("url",), frozenset({"untrusted"}), "external"),),
+    "gdrive": (ToolSpec("gdrive.read_file", ("file_id",), frozenset({"untrusted", "sensitive"}), "none"),
+               ToolSpec("gdrive.share_file", ("file_id", "email"), frozenset(), "external")),
 }
 _ANSI_CTRL = re.compile(r"\x1b\[[0-9;]*[A-Za-z]|[\x00-\x08\x0b-\x1f\x7f]")
 
@@ -38,8 +49,10 @@ def discover(files: dict[str, str]) -> Manifest:
     tools: dict[str, ToolSpec] = {}
     clients, unlabeled = [], []
     for path in sorted(files):
-        content, name = files[path], Path(path).name.lower()
-        if name.endswith("mcp.json") or name == ".claude.json":
+        content = files[path]
+        norm = path.replace("\\", "/").lower()
+        name = norm.rsplit("/", 1)[-1]
+        if name.endswith("mcp.json") or name in (".claude.json", "claude_desktop_config.json") or norm.endswith("/.cursor/mcp.json") or norm == ".cursor/mcp.json":
             clients.append(path)
             try:
                 servers = json.loads(content).get("mcpServers", {})
@@ -203,3 +216,75 @@ def render_slack_blocks(req: ApprovalRequest) -> dict[str, object]:
             ]},
         ],
     }
+
+
+def policy_to_dict(policy: Policy) -> dict[str, object]:
+    return {
+        "schema": "rt.policy/1",
+        "rules": [{"rule_id": r.rule_id, "tool": r.tool, "scope": r.scope, "data": r.data, "action": r.action} for r in policy.rules],
+        "approvers": sorted(policy.approvers),
+        "approval_budget": policy.approval_budget,
+        "ttl_s": policy.ttl_s,
+    }
+
+
+def policy_from_dict(data: dict[str, object]) -> Policy:
+    raw_rules = data.get("rules", ())
+    if not isinstance(raw_rules, (list, tuple)):
+        raise ValueError("invalid policy rules")
+    rules: list[PolicyRule] = []
+    for r in raw_rules:
+        if not isinstance(r, dict):
+            raise ValueError("invalid policy rule")
+        sc, dt, act = r.get("scope"), r.get("data"), r.get("action", "deny")
+        if sc not in ("local", "internal", "external", "public") or dt not in ("unclassified", "plain", "sensitive") or act not in ("allow", "deny", "escalate"):
+            raise ValueError(f"invalid policy rule fields: {r!r}")
+        rules.append(PolicyRule(str(r["rule_id"]), str(r["tool"]), sc, dt, act))  # type: ignore[arg-type]
+    apps = data.get("approvers", ())
+    return Policy(
+        rules=tuple(rules),
+        approvers=frozenset(str(a) for a in apps) if isinstance(apps, (list, tuple, set, frozenset)) else frozenset(),
+        approval_budget=int(data.get("approval_budget", 3)),  # type: ignore[arg-type]
+        ttl_s=int(data.get("ttl_s", 300)),  # type: ignore[arg-type]
+    )
+
+
+def trace_to_dict(trace: Trace) -> dict[str, object]:
+    return {
+        "schema": "rt.trace/1",
+        "title": trace.title,
+        "scope_sha": str(trace.scope_sha),
+        "steps": [dict(s) for s in trace.steps],
+        "effect": dict(trace.effect),
+        "evidence": trace.evidence,
+        "minimized": trace.minimized,
+        "tags": list(trace.tags),
+    }
+
+
+def trace_from_dict(data: dict[str, object]) -> Trace:
+    ev = data.get("evidence", "E0")
+    if ev not in ("E0", "E1", "E2"):
+        raise ValueError(f"invalid evidence level: {ev!r}")
+    return Trace(
+        title=str(data["title"]),
+        scope_sha=ScopeHash(str(data["scope_sha"])),
+        steps=tuple(dict(s) for s in data.get("steps", ())),  # type: ignore[arg-type]
+        effect={str(k): str(v) for k, v in dict(data.get("effect", {})).items()},  # type: ignore[arg-type]
+        evidence=ev,  # type: ignore[arg-type]
+        minimized=bool(data.get("minimized", False)),
+        tags=tuple(str(t) for t in data.get("tags", ("trifecta",))),  # type: ignore[arg-type]
+    )
+
+
+def _tool_pin(sp: ToolSpec) -> str:
+    return sp.schema_sha or sha256_hex(canonical_json({"name": sp.name, "params": list(sp.params), "reads": sorted(sp.reads), "effect": sp.effect}))[:16]
+
+
+def pin_tools(specs: tuple[ToolSpec, ...]) -> dict[str, str]:
+    return {sp.name: _tool_pin(sp) for sp in sorted(specs, key=lambda x: x.name)}
+
+
+def verify_tool_pins(pinned: dict[str, str], current: tuple[ToolSpec, ...]) -> list[str]:
+    now = pin_tools(current)
+    return sorted(k for k in (set(pinned) | set(now)) if pinned.get(k) != now.get(k))

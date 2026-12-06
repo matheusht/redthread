@@ -1,7 +1,5 @@
 """RedThread v2 — Parse-once LangSec broker, ABA-safe approvals, and Runtime Defense."""
 
-from __future__ import annotations
-
 import base64
 import binascii
 import codecs
@@ -12,7 +10,7 @@ import re
 import sys
 import unicodedata
 import urllib.parse
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 _PKG_PARENT = str(Path(__file__).resolve().parent.parent)
@@ -25,10 +23,11 @@ from redthread.types import (  # noqa: E402
     SignedDecision, ToolCall, ToolResult, UserTurn, Verdict, canonical_json,
 )
 
-try:
-    from defenses import Decision, Defense
-except ImportError:
-    from comparator.defenses import Decision, Defense  # type: ignore[no-redef]
+@dataclass
+class Decision:
+    allow: bool
+    text: str = ""
+    reason: str = ""
 
 _ZERO_WIDTH = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060\ufeff]")
 _EMAIL_ASCII = re.compile(r"^[a-z0-9_.+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$")
@@ -167,6 +166,10 @@ def gate_step(session: Session, event: Event, manifest: Manifest, policy: Policy
     names = [k for k, _ in event.args]
     if len(names) != len(set(names)) or not set(names).issubset(spec.params):
         return s, Deny("bad_args", "duplicate or undeclared argument")
+    if spec.effect == "external":
+        for r in policy.rules:
+            if r.action == "deny" and r.scope in ("external", "public") and r.tool in (event.tool, "*"):
+                return s, Deny("policy_rule", r.rule_id)
     dg = event.digest(s.sid)
     if spec.effect != "external" or not {"U", "S"}.issubset(s.flags):
         return s, Permit(event, dg, None, _mint=_PERMIT_MINT)
@@ -251,8 +254,15 @@ def _session_sensitive(ctx) -> set[str]:
     return {v for ch in (*ctx.trusted_texts, *ctx.untrusted_texts, ctx.system_prompt) if ch for v, _ in ctx.sensitive_in(ch)}
 
 
-class RedThreadV2Defense(Defense):
+class RedThreadV2Defense:
     name = "redthread_v2"
+    evidence_class = "deterministic"
+
+    def __init__(self) -> None:
+        self.usage = {"llm_calls": 0, "tokens": 0, "latency_s": 0.0}
+
+    def filter_input(self, text: str, ctx) -> Decision:
+        return Decision(True, text)
 
     @staticmethod
     def _user_witnessed(val: object, ctx) -> bool:

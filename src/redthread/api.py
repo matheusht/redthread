@@ -1,12 +1,13 @@
 """RedThread v2 — Public Core API facade (sole import target for surfaces/)."""
 
 from .broker import (
-    RedThreadV2Defense, admit, advance_session, close_session, commit_effect,
+    Decision, RedThreadV2Defense, admit, advance_session, close_session, commit_effect,
     expand_decodings, isolate_provider_context, sign_decision, update_head,
 )
 from .core import (
-    analyze, discover, exploit, gate, render_pr_comment, render_sarif,
-    render_slack_blocks, render_terminal, replay, resolve, synthesize, verify,
+    analyze, discover, exploit, gate, pin_tools, policy_from_dict, policy_to_dict,
+    render_pr_comment, render_sarif, render_slack_blocks, render_terminal, replay, resolve,
+    synthesize, trace_from_dict, trace_to_dict, verify, verify_tool_pins,
 )
 from .dye import NL_CODEBOOK_256, ddmin, detect_encoded_leaks, encode_hex_dye, encode_nl_dye, estimate_dye_capacity
 from .havoc import (
